@@ -1,0 +1,144 @@
+@import "tailwindcss";
+
+@layer base {
+  :root {
+    --font-pixel: 'Pixelify Sans', monospace;
+    --font-sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  }
+
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: #0b0a1a;
+    color: #f1f5f9;
+    overscroll-behavior-y: none;
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+}
+
+.font-pixel {
+  font-family: var(--font-pixel);
+}
+
+.pixelated {
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+}
+
+/* Retro pixel-card elevation */
+.pixel-card {
+  background: linear-gradient(180deg, rgba(30, 27, 62, 0.92) 0%, rgba(20, 18, 43, 0.96) 100%);
+  border: 2px solid rgba(255, 255, 255, 0.12);
+  box-shadow:
+    0 6px 0 rgba(7, 6, 18, 0.9),
+    inset 0 1px 0 rgba(255, 255, 255, 0.12);
+}
+
+.pixel-card-gold {
+  background: linear-gradient(180deg, rgba(45, 36, 22, 0.9) 0%, rgba(24, 20, 38, 0.96) 100%);
+  border: 2px solid rgba(245, 197, 66, 0.55);
+  box-shadow:
+    0 6px 0 rgba(7, 6, 18, 0.9),
+    0 0 24px rgba(245, 197, 66, 0.16),
+    inset 0 1px 0 rgba(255, 217, 102, 0.25);
+}
+
+.pixel-btn {
+  transition: transform 80ms ease, box-shadow 80ms ease, filter 120ms ease;
+  box-shadow: 0 4px 0 rgba(0, 0, 0, 0.55);
+}
+
+.pixel-btn:active:not(:disabled) {
+  transform: translateY(3px);
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.55);
+}
+
+@keyframes floatSlow {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-5px);
+  }
+}
+
+@keyframes popIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.92) translateY(8px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-6px); }
+  40% { transform: translateX(6px); }
+  60% { transform: translateX(-4px); }
+  80% { transform: translateX(4px); }
+}
+
+.animate-float {
+  animation: floatSlow 3.4s ease-in-out infinite;
+}
+
+.animate-pop {
+  animation: popIn 220ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-shake {
+  animation: shake 320ms ease-in-out;
+}
+
+@keyframes catFall {
+  0% {
+    transform: translateY(-40px) rotate(0deg) scale(0.9);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(105vh) rotate(24deg) scale(1.1);
+    opacity: 0.1;
+  }
+}
+
+@keyframes catWalk {
+  0% {
+    transform: translateX(-10vw) scaleX(1);
+  }
+  49% {
+    transform: translateX(105vw) scaleX(1);
+  }
+  50% {
+    transform: translateX(105vw) scaleX(-1);
+  }
+  99% {
+    transform: translateX(-10vw) scaleX(-1);
+  }
+  100% {
+    transform: translateX(-10vw) scaleX(1);
+  }
+}
+
+.animate-cat-fall {
+  animation: catFall linear forwards;
+}
+
+.animate-cat-walk {
+  animation: catWalk 16s linear infinite;
+}
+
+/* Safe area padding for iOS */
+.safe-bottom {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom));
+}
+
+.safe-top {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
