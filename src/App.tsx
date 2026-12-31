@@ -42,8 +42,12 @@ export const App: React.FC = () => {
   const [catModeUnlocked, setCatModeUnlocked] = useState<boolean>(false);
   const [showSecretModal, setShowSecretModal] = useState<boolean>(false);
   const [purrCount, setPurrCount] = useState<number>(0);
+  const [partyCooldown, setPartyCooldown] = useState<boolean>(false);
 
   const triggerBirthdayParty = () => {
+    if (partyCooldown) return;
+    setPartyCooldown(true);
+    window.setTimeout(() => setPartyCooldown(false), 1800);
     sound.birthdayStoLat();
     setConfettiKey((k) => k + 1);
     setPurrCount((c) => c + 1);

@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   ArrowLeft,
   Eye,
@@ -63,6 +63,24 @@ export const SpyGame: React.FC<SpyGameProps> = ({ players, onBack }) => {
     spies: 0,
   });
   const [roundWinner, setRoundWinner] = useState<'none' | 'players' | 'spies'>('none');
+  const [actionLocked, setActionLocked] = useState<boolean>(false);
+  const [confirmExit, setConfirmExit] = useState<boolean>(false);
+
+  const lockTimerRef = useRef<number | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
+
+  const lockActions = (ms: number) => {
+    setActionLocked(true);
+    if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+    lockTimerRef.current = window.setTimeout(() => setActionLocked(false), ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    };
+  }, []);
 
   const availablePool = useMemo(
     () => SPY_WORDS.filter((w) => selectedCategories.includes(w.category)),
@@ -116,10 +134,12 @@ export const SpyGame: React.FC<SpyGameProps> = ({ players, onBack }) => {
   };
 
   const startRound = () => {
+    if (actionLocked) return;
     const active = players.filter((p) => selectedPlayerIds.includes(p.id));
     if (active.length < 3) return;
 
     sound.reveal();
+    lockActions(700);
 
     // Pick fresh word
     let candidates = availablePool.filter((w) => !usedIds.has(w.id));
@@ -160,8 +180,17 @@ export const SpyGame: React.FC<SpyGameProps> = ({ players, onBack }) => {
     (p) => spyIds.includes(p.id) && p.id !== currentPassPlayer?.id
   );
 
+  const handleRevealRole = () => {
+    if (actionLocked) return;
+    sound.reveal();
+    lockActions(850);
+    setRoleVisible(true);
+  };
+
   const handleNextPass = () => {
+    if (actionLocked) return;
     sound.tap();
+    lockActions(850);
     setRoleVisible(false);
     if (passIndex + 1 >= roundPlayers.length) {
       sound.fanfare();
@@ -169,6 +198,22 @@ export const SpyGame: React.FC<SpyGameProps> = ({ players, onBack }) => {
     } else {
       setPassIndex((i) => i + 1);
     }
+  };
+
+  const handleBackClick = () => {
+    sound.tap();
+    if (phase === 'setup') {
+      onBack();
+      return;
+    }
+    if (phase === 'reveal' || confirmExit) {
+      setConfirmExit(false);
+      setPhase('setup');
+      return;
+    }
+    setConfirmExit(true);
+    if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    exitTimerRef.current = window.setTimeout(() => setConfirmExit(false), 3000);
   };
 
   const toggleAccused = (id: string) => {
@@ -183,7 +228,9 @@ export const SpyGame: React.FC<SpyGameProps> = ({ players, onBack }) => {
   };
 
   const revealTruth = () => {
+    if (actionLocked) return;
     sound.fanfare();
+    lockActions(700);
     setPhase('reveal');
   };
 
@@ -218,15 +265,15 @@ export const SpyGame: React.FC<SpyGameProps> = ({ players, onBack }) => {
       <header className="flex items-center justify-between mb-4">
         <button
           type="button"
-          onClick={() => {
-            sound.tap();
-            if (phase === 'setup') onBack();
-            else setPhase('setup');
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-sm font-semibold text-slate-200 active:scale-95 transition"
+          onClick={handleBackClick}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-semibold active:scale-95 transition ${
+            confirmExit
+              ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+              : 'bg-white/8 hover:bg-white/15 border-white/10 text-slate-200'
+          }`}
         >
           <ArrowLeft className="w-4 h-4" />
-          {phase === 'setup' ? 'Menu' : 'Ustawienia'}
+          {phase === 'setup' ? 'Menu' : confirmExit ? 'Na pewno?' : 'Ustawienia'}
         </button>
 
         <div className="text-center">
@@ -457,14 +504,12 @@ export const SpyGame: React.FC<SpyGameProps> = ({ players, onBack }) => {
 
               <button
                 type="button"
-                onClick={() => {
-                  sound.reveal();
-                  setRoleVisible(true);
-                }}
-                className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 font-extrabold text-base flex items-center justify-center gap-2"
+                disabled={actionLocked}
+                onClick={handleRevealRole}
+                className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-yellow-400 text-slate-950 font-extrabold text-base flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Eye className="w-5 h-5" />
-                ODKRYJ MOJĄ ROLĘ
+                {actionLocked ? 'Chwileczkę...' : 'ODKRYJ MOJĄ ROLĘ'}
               </button>
             </div>
           ) : (
@@ -538,11 +583,14 @@ export const SpyGame: React.FC<SpyGameProps> = ({ players, onBack }) => {
 
               <button
                 type="button"
+                disabled={actionLocked}
                 onClick={handleNextPass}
-                className="pixel-btn w-full py-4 rounded-2xl bg-white text-slate-950 font-extrabold text-base flex items-center justify-center gap-2 mt-1"
+                className="pixel-btn w-full py-4 rounded-2xl bg-white text-slate-950 font-extrabold text-base flex items-center justify-center gap-2 mt-1 disabled:opacity-45"
               >
                 <EyeOff className="w-5 h-5" />
-                {passIndex + 1 >= roundPlayers.length
+                {actionLocked
+                  ? 'Zapamiętaj hasło...'
+                  : passIndex + 1 >= roundPlayers.length
                   ? 'UKRYJ I ZACZYNAMY GRĘ!'
                   : 'UKRYJ I PRZEKAŻ DALEJ'}
               </button>

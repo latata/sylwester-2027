@@ -74,8 +74,25 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
   const [paused, setPaused] = useState<boolean>(false);
   const [turnResults, setTurnResults] = useState<TurnCardResult[]>([]);
   const [cardFlash, setCardFlash] = useState<'none' | 'correct' | 'taboo' | 'skip'>('none');
+  const [actionLocked, setActionLocked] = useState<boolean>(false);
+  const [confirmExit, setConfirmExit] = useState<boolean>(false);
 
   const timerRef = useRef<number | null>(null);
+  const lockTimerRef = useRef<number | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
+
+  const lockActions = (ms: number) => {
+    setActionLocked(true);
+    if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+    lockTimerRef.current = window.setTimeout(() => setActionLocked(false), ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    };
+  }, []);
 
   const team0Players = useMemo(
     () => activePlayers.filter((p) => (teamMap[p.id] ?? 0) === 0),
@@ -161,10 +178,12 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
   };
 
   const startTurn = () => {
+    if (actionLocked) return;
     sound.reveal();
     setTurnResults([]);
     setTimeLeft(roundDuration);
     setPaused(false);
+    lockActions(600);
     setPhase('playing');
   };
 
@@ -197,7 +216,8 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
   const currentCard = deck[deckPos % Math.max(1, deck.length)];
 
   const markCard = (outcome: CardOutcome) => {
-    if (!currentCard) return;
+    if (!currentCard || actionLocked) return;
+    lockActions(450);
 
     if (outcome === 'correct') sound.success();
     else if (outcome === 'taboo') sound.buzzer();
@@ -226,6 +246,14 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
     }
   };
 
+  const undoLastCard = () => {
+    if (turnResults.length === 0 || actionLocked) return;
+    sound.skip();
+    lockActions(350);
+    setTurnResults((prev) => prev.slice(0, -1));
+    setDeckPos((p) => Math.max(0, p - 1));
+  };
+
   const cycleResultOutcome = (index: number) => {
     sound.tap();
     const order: CardOutcome[] = ['correct', 'skip', 'taboo'];
@@ -247,7 +275,9 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
   }, [turnResults]);
 
   const finishTurn = () => {
+    if (actionLocked) return;
     sound.tap();
+    lockActions(600);
     const updatedScores: [number, number] = [...scores] as [number, number];
     updatedScores[currentTeam] = Math.max(0, updatedScores[currentTeam] + turnDelta);
     setScores(updatedScores);
@@ -268,6 +298,22 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
     setPhase('ready');
   };
 
+  const handleBackClick = () => {
+    sound.tap();
+    if (phase === 'setup') {
+      onBack();
+      return;
+    }
+    if (phase === 'victory' || confirmExit) {
+      setConfirmExit(false);
+      setPhase('setup');
+      return;
+    }
+    setConfirmExit(true);
+    if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    exitTimerRef.current = window.setTimeout(() => setConfirmExit(false), 3000);
+  };
+
   const getCategoryMeta = (catId: TabooCategoryId) =>
     TABOO_CATEGORIES.find((c) => c.id === catId);
 
@@ -279,15 +325,15 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
       <header className="flex items-center justify-between mb-4">
         <button
           type="button"
-          onClick={() => {
-            sound.tap();
-            if (phase === 'setup') onBack();
-            else setPhase('setup');
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-sm font-semibold text-slate-200 active:scale-95 transition"
+          onClick={handleBackClick}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-semibold active:scale-95 transition ${
+            confirmExit
+              ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+              : 'bg-white/8 hover:bg-white/15 border-white/10 text-slate-200'
+          }`}
         >
           <ArrowLeft className="w-4 h-4" />
-          {phase === 'setup' ? 'Menu' : 'Ustawienia'}
+          {phase === 'setup' ? 'Menu' : confirmExit ? 'Na pewno?' : 'Ustawienia'}
         </button>
 
         <div className="text-center">
@@ -566,8 +612,9 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
 
           <button
             type="button"
+            disabled={actionLocked}
             onClick={startTurn}
-            className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 font-extrabold text-lg tracking-wide flex items-center justify-center gap-2"
+            className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 font-extrabold text-lg tracking-wide flex items-center justify-center gap-2 disabled:opacity-50"
           >
             <Play className="w-5 h-5 fill-current" />
             START! ({roundDuration}s)
@@ -688,33 +735,49 @@ export const TabooGame: React.FC<TabooGameProps> = ({ players, onBack }) => {
 
           {/* Action Buttons */}
           {!paused && (
-            <div className="grid grid-cols-3 gap-2.5 pt-1">
-              <button
-                type="button"
-                onClick={() => markCard('taboo')}
-                className="pixel-btn flex flex-col items-center justify-center gap-1 py-4 rounded-2xl bg-gradient-to-b from-rose-500 to-red-600 text-white font-extrabold"
-              >
-                <X className="w-7 h-7 stroke-[3]" />
-                <span className="text-xs tracking-wide">TABU (-1)</span>
-              </button>
+            <div className="space-y-2 pt-1">
+              {turnResults.length > 0 && (
+                <button
+                  type="button"
+                  disabled={actionLocked}
+                  onClick={undoLastCard}
+                  className="w-full py-1.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-[11px] font-bold text-slate-300 flex items-center justify-center gap-1.5 disabled:opacity-40"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Cofnij ostatnią kartę ({turnResults[turnResults.length - 1].card.word})
+                </button>
+              )}
+              <div className="grid grid-cols-3 gap-2.5">
+                <button
+                  type="button"
+                  disabled={actionLocked}
+                  onClick={() => markCard('taboo')}
+                  className="pixel-btn flex flex-col items-center justify-center gap-1 py-4 rounded-2xl bg-gradient-to-b from-rose-500 to-red-600 text-white font-extrabold disabled:opacity-55"
+                >
+                  <X className="w-7 h-7 stroke-[3]" />
+                  <span className="text-xs tracking-wide">TABU (-1)</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => markCard('skip')}
-                className="pixel-btn flex flex-col items-center justify-center gap-1 py-4 rounded-2xl bg-gradient-to-b from-slate-600 to-slate-700 text-slate-100 font-extrabold"
-              >
-                <SkipForward className="w-7 h-7" />
-                <span className="text-xs tracking-wide">PAS (0)</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={actionLocked}
+                  onClick={() => markCard('skip')}
+                  className="pixel-btn flex flex-col items-center justify-center gap-1 py-4 rounded-2xl bg-gradient-to-b from-slate-600 to-slate-700 text-slate-100 font-extrabold disabled:opacity-55"
+                >
+                  <SkipForward className="w-7 h-7" />
+                  <span className="text-xs tracking-wide">PAS (0)</span>
+                </button>
 
-              <button
-                type="button"
-                onClick={() => markCard('correct')}
-                className="pixel-btn flex flex-col items-center justify-center gap-1 py-4 rounded-2xl bg-gradient-to-b from-emerald-400 to-green-600 text-slate-950 font-extrabold"
-              >
-                <Check className="w-7 h-7 stroke-[3]" />
-                <span className="text-xs tracking-wide">DOBRZE (+1)</span>
-              </button>
+                <button
+                  type="button"
+                  disabled={actionLocked}
+                  onClick={() => markCard('correct')}
+                  className="pixel-btn flex flex-col items-center justify-center gap-1 py-4 rounded-2xl bg-gradient-to-b from-emerald-400 to-green-600 text-slate-950 font-extrabold disabled:opacity-55"
+                >
+                  <Check className="w-7 h-7 stroke-[3]" />
+                  <span className="text-xs tracking-wide">DOBRZE (+1)</span>
+                </button>
+              </div>
             </div>
           )}
         </div>

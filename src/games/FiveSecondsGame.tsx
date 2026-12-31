@@ -54,7 +54,24 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
 
   // 5-second timer (in tenths of a second: 50 -> 0)
   const [tenthsLeft, setTenthsLeft] = useState<number>(50);
+  const [actionLocked, setActionLocked] = useState<boolean>(false);
+  const [confirmExit, setConfirmExit] = useState<boolean>(false);
   const timerRef = useRef<number | null>(null);
+  const lockTimerRef = useRef<number | null>(null);
+  const exitTimerRef = useRef<number | null>(null);
+
+  const lockActions = (ms: number) => {
+    setActionLocked(true);
+    if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+    lockTimerRef.current = window.setTimeout(() => setActionLocked(false), ms);
+  };
+
+  useEffect(() => {
+    return () => {
+      if (lockTimerRef.current) clearTimeout(lockTimerRef.current);
+      if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    };
+  }, []);
 
   const availablePool = useMemo(
     () => FIVE_SEC_CARDS.filter((c) => selectedCategories.includes(c.category)),
@@ -131,14 +148,18 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
   };
 
   const showPrompt = () => {
+    if (actionLocked) return;
     sound.reveal();
+    lockActions(650);
     if (currentCard) markCardUsed(currentCard);
     setTenthsLeft(50);
     setPhase('reading');
   };
 
   const startCountdown = () => {
+    if (actionLocked) return;
     sound.tick();
+    lockActions(750);
     setTenthsLeft(50);
     setPhase('counting');
   };
@@ -167,13 +188,15 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
   }, [phase]);
 
   const stopEarlySuccess = () => {
+    if (actionLocked) return;
     if (timerRef.current) clearInterval(timerRef.current);
     handleVerdict(true);
   };
 
   const useSwap = () => {
-    if (!currentPlayer || (swapsLeft[currentPlayer.id] ?? 0) <= 0) return;
+    if (actionLocked || !currentPlayer || (swapsLeft[currentPlayer.id] ?? 0) <= 0) return;
     sound.skip();
+    lockActions(500);
     setSwapsLeft((prev) => ({
       ...prev,
       [currentPlayer.id]: (prev[currentPlayer.id] ?? 1) - 1,
@@ -185,8 +208,9 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
   };
 
   const usePass = () => {
-    if (!currentPlayer || (passesLeft[currentPlayer.id] ?? 0) <= 0) return;
+    if (actionLocked || !currentPlayer || (passesLeft[currentPlayer.id] ?? 0) <= 0) return;
     sound.reveal();
+    lockActions(600);
     setPassesLeft((prev) => ({
       ...prev,
       [currentPlayer.id]: (prev[currentPlayer.id] ?? 1) - 1,
@@ -198,8 +222,10 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
   };
 
   const handleVerdict = (success: boolean) => {
+    if (actionLocked) return;
     if (timerRef.current) clearInterval(timerRef.current);
     if (!currentPlayer) return;
+    lockActions(650);
 
     if (success) {
       sound.success();
@@ -220,6 +246,22 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
     setPhase('turn_ready');
   };
 
+  const handleBackClick = () => {
+    sound.tap();
+    if (phase === 'setup') {
+      onBack();
+      return;
+    }
+    if (phase === 'victory' || confirmExit) {
+      setConfirmExit(false);
+      setPhase('setup');
+      return;
+    }
+    setConfirmExit(true);
+    if (exitTimerRef.current) clearTimeout(exitTimerRef.current);
+    exitTimerRef.current = window.setTimeout(() => setConfirmExit(false), 3000);
+  };
+
   const sortedLeaderboard = useMemo(() => {
     return [...activePlayers].sort((a, b) => (scores[b.id] ?? 0) - (scores[a.id] ?? 0));
   }, [activePlayers, scores]);
@@ -234,15 +276,15 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
       <header className="flex items-center justify-between mb-4">
         <button
           type="button"
-          onClick={() => {
-            sound.tap();
-            if (phase === 'setup') onBack();
-            else setPhase('setup');
-          }}
-          className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/10 text-sm font-semibold text-slate-200 active:scale-95 transition"
+          onClick={handleBackClick}
+          className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border text-sm font-semibold active:scale-95 transition ${
+            confirmExit
+              ? 'bg-rose-500/25 border-rose-400 text-rose-200'
+              : 'bg-white/8 hover:bg-white/15 border-white/10 text-slate-200'
+          }`}
         >
           <ArrowLeft className="w-4 h-4" />
-          {phase === 'setup' ? 'Menu' : 'Ustawienia'}
+          {phase === 'setup' ? 'Menu' : confirmExit ? 'Na pewno?' : 'Ustawienia'}
         </button>
 
         <div className="text-center">
@@ -395,8 +437,9 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
 
           <button
             type="button"
+            disabled={actionLocked}
             onClick={showPrompt}
-            className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-extrabold text-lg"
+            className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-400 text-slate-950 font-extrabold text-lg disabled:opacity-50"
           >
             Pokaż pytanie 👀
           </button>
@@ -529,8 +572,9 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
 
                 <button
                   type="button"
+                  disabled={actionLocked}
                   onClick={startCountdown}
-                  className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 font-extrabold text-lg flex items-center justify-center gap-2"
+                  className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 font-extrabold text-lg flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <Play className="w-5 h-5 fill-current" />
                   START 5 SEKUND!
@@ -541,8 +585,9 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
             {phase === 'counting' && (
               <button
                 type="button"
+                disabled={actionLocked}
                 onClick={stopEarlySuccess}
-                className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 font-extrabold text-lg flex items-center justify-center gap-2"
+                className="pixel-btn w-full py-4 rounded-2xl bg-gradient-to-r from-emerald-400 to-green-500 text-slate-950 font-extrabold text-lg flex items-center justify-center gap-2 disabled:opacity-50"
               >
                 <Check className="w-6 h-6 stroke-[3]" />
                 ZALICZONE! (+1 pkt)
@@ -553,16 +598,18 @@ export const FiveSecondsGame: React.FC<FiveSecondsGameProps> = ({ players, onBac
               <div className="grid grid-cols-2 gap-3">
                 <button
                   type="button"
+                  disabled={actionLocked}
                   onClick={() => handleVerdict(false)}
-                  className="pixel-btn py-4 rounded-2xl bg-gradient-to-b from-rose-500 to-red-600 text-white font-extrabold text-base flex items-center justify-center gap-2"
+                  className="pixel-btn py-4 rounded-2xl bg-gradient-to-b from-rose-500 to-red-600 text-white font-extrabold text-base flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <X className="w-6 h-6 stroke-[3]" />
                   NIE UDAŁO SIĘ
                 </button>
                 <button
                   type="button"
+                  disabled={actionLocked}
                   onClick={() => handleVerdict(true)}
-                  className="pixel-btn py-4 rounded-2xl bg-gradient-to-b from-emerald-400 to-green-600 text-slate-950 font-extrabold text-base flex items-center justify-center gap-2"
+                  className="pixel-btn py-4 rounded-2xl bg-gradient-to-b from-emerald-400 to-green-600 text-slate-950 font-extrabold text-base flex items-center justify-center gap-2 disabled:opacity-50"
                 >
                   <Check className="w-6 h-6 stroke-[3]" />
                   UDAŁO SIĘ! (+1)
